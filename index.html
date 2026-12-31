@@ -53,13 +53,6 @@ kbd{font:800 .79rem/1 Round,sans-serif;min-width:21px;padding:4px 4px 5px;displa
 #toast{pointer-events:none;position:fixed;margin:auto;left:0;right:0;top:11%;border-radius:30px;font-weight:700;background:#152e3e;color:white;z-index:9;padding:12px 23px;box-shadow:0 6px 16px #16293123;max-width:85%;width:max-content;text-align:center}
 #flash{background:var(--paper);position:absolute;inset:0;opacity:0;pointer-events:none;z-index:2}
 #mobile{display:none}
-#loading{position:fixed;inset:0;display:grid;place-content:center;text-align:center;background:linear-gradient(#a8d8ea,#fbf1d9);font:2rem Display,system-ui;transition:opacity .3s;pointer-events:none}
-#loading span{font:700 1rem Round;margin-top:12px}
-#loading{background:linear-gradient(#9cd4e7 0%,#dff1ef 60%,#f9edd6);gap:8px;color:#193947}
-#loading .loadbar{margin:12px auto 6px;display:block;background:#22394823;width:min(64vw,275px);height:7px;overflow:hidden;border-radius:18px}
-#loadFill{display:block;background:linear-gradient(90deg,#e56a44,#ffac53);height:100%;width:100%;transform:scaleX(.01);transform-origin:left;transition:transform .2s}
-#loading #loadNote{font-variant-numeric:tabular-nums;font-size:.93rem;margin-top:2px}
-#loading #loadQuick{pointer-events:auto;margin:15px auto;font:700 .91rem Round;padding:10px 16px;border-radius:22px;color:#183548;background:#fffcf5db}
 #perf{position:absolute;left:50%;transform:translateX(-50%);top:var(--pad);font:700 13px/1.2 Round;letter-spacing:.015em;padding:9px 14px;border-radius:40px;text-align:center;max-width:45vw;pointer-events:none}
 @media(max-width:1080px){#perf{top:auto;bottom:calc(var(--low) + 160px);max-width:54vw}}
 @media(max-width:650px){#perf{top:auto;bottom:calc(var(--low) + 74px);max-width:90vw;width:max-content;font-size:12px}}
@@ -208,7 +201,6 @@ kbd{font:800 .79rem/1 Round,sans-serif;min-width:21px;padding:4px 4px 5px;displa
 <div id="flash"></div>
 <div id="still" hidden><h1>Prathamesh Vichare</h1><p>3D mode couldn't start on this device.</p><button class="cta" id="retryQuick">Open portfolio</button></div>
 </main>
-<div id="loading">Studio Drive<div class="loadbar"><i id="loadFill"></i></div><span id="loadNote" role="status">Preparing the island…</span><button id="loadQuick">2D Quick View</button></div>
 <div id="shade" hidden>
 <article id="panel" role="dialog" aria-modal="true" aria-labelledby="title">
 <header><span id="mark"></span><h1 id="title"></h1><button id="close" aria-label="Close"></button></header>
@@ -537,7 +529,6 @@ function softRenderer(canvas){
   let start=performance.now();
   for(const g of uniq){geometry(g);if(performance.now()-start>6){await nextFrame();start=performance.now()}}
   for(const m of maps){texture(m);if(performance.now()-start>6){await nextFrame();start=performance.now()}}
-  await progress('Baking contact shadows',91)
  }
  function render(scene,camera,cx,cz,dt=0,stamp=0,initial=false){
   if(busy||dead)return;
@@ -621,7 +612,27 @@ function rnd(){seed=Math.imul(seed,1664525)+1013904223|0;return(seed>>>0)/429496
 const pick=a=>a[Math.floor(rnd()*a.length)],range=(a,b)=>a+(b-a)*rnd(),V=(...v)=>new T.Vector3(...v);
 const paths=[],trees=[],balloons=[],hazards=[],hiddenNear=[],rings=[],signs=[],orbs=[],pulses=[],floaters=[],blocks=[],pads=[],parts=[],panels=[];
 let scenery,geo={},common={},white='#fff9e8',ink='#263947',wood='#965835',aqua='#459692',red='#f36043',gold='#ffc342',leaf='#72b16b',ramp;
-const orbSites=[[-7.45,-1.10],[9.48,2.35],[26,7.7],[-27,-24],[-43,16],[9,-39],[44,-13],[-7,39]];
+// Keep the same collection order if the renderer is rebuilt.
+const orbSites=[];
+function chooseOrbSites(){
+ if(orbSites.length)return;
+ const candidates=paths.flatMap(path=>path.points).filter(({x,z})=>
+  Math.hypot(x,z-4)>7 && hazards.every(h=>Math.hypot(x-h.x,z-h.z)>h.r+2.5)
+ );
+ for(let i=candidates.length-1;i>0;i--){
+  const j=Math.floor(Math.random()*(i+1));
+  [candidates[i],candidates[j]]=[candidates[j],candidates[i]];
+ }
+ for(const spacing of [12,8,5]){
+  for(const {x,z} of candidates){
+   if(orbSites.every(([a,b])=>Math.hypot(x-a,z-b)>=spacing))orbSites.push([x,z]);
+   if(orbSites.length===8)return;
+  }
+ }
+ // Restore known locations if a future road layout has too little room.
+ orbSites.length=0;
+ orbSites.push(...[[-7.45,-1.10],[9.48,2.35],[26,7.7],[-27,-24],[-43,16],[9,-39],[44,-13],[-7,39]]);
+}
 function add(p,o,x=0,y=0,z=0){p.add(o);o.position.set(x,y,z);return o}
 function group(p,x=0,y=0,z=0){return add(p,new T.Group(),x,y,z)}
 function mat(c){
@@ -750,15 +761,10 @@ if(renderer.soft){
 }
 scenery=group(world);
  roads();land();
- await progress('Building the plaza',31);
  plazaModel();await nextFrame();studio();
- await progress('Hanging the artwork',40);
  exhibit();playground();beacon();await nextFrame();pickups();plazaInlays();
- await progress('Planting the island',49);
  await greens();sky();
- await progress('Detailing the rover',57);
  kart();contactLights();
- await progress('Baking surface detail',63);
  fields=await fieldJob;grainField=fields.soil.surface;
  if(!renderer.soft)prepMaps();
  groundSeed=seed;groundSeason=climate.season==='Winter';
@@ -766,10 +772,8 @@ scenery=group(world);
  const terrain=groundDetail(groundSeason);landMapCache.set(groundSeason,terrain);
  groundPlane.material=groundMaterial=renderer.soft?canvasMatFromTex(terrain):shadedTerrain(terrain);
  groundPlane.receiveShadow=true;
- await progress('Grouping the scenery',71);
  if(renderer.soft){batchStatic();batchesByRoot.clear()}else{
   await packIslands();
-  await progress('Lighting the island',79);
   await renderer.setup()
  }
  fields=null;fieldJob=null;applyClimate(true);
@@ -1358,6 +1362,7 @@ function beacon(){
 }
 
 function pickups(){
+ chooseOrbSites();
  const sg=starShape(5,.54);
  for(let [x,z] of orbSites){
   let p=group(world,x,terrainY(x,z),z),s=group(p,0,1.65,0),gem=shapeMesh(s,sg,'#ffb523',0,0,0,.27,.085);gem.scale.setScalar(.93);
@@ -2736,7 +2741,6 @@ function webRenderer(view,context){
    gl.initTexture(map);
    if(performance.now()-start>5){await nextFrame();start=performance.now()}
   }
-  await progress('Warming up materials',91);
   gl.setRenderTarget(buffer);
   try{
    if(parallel)await gl.compileAsync(world,cam);
@@ -2805,9 +2809,7 @@ async function three(){
  try{return await import(moduleURL)}finally{URL.revokeObjectURL(moduleURL)}
 }
 const nextFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
-async function progress(message,percent){
- $('loadNote').textContent=message+' · '+percent+'%';$('loadFill').style.transform='scaleX('+percent/100+')';await nextFrame()
-}
+
 let fieldJob,readyToDrive=false,resizeRequest=0,changingRenderer=false;
 function scheduleResize(){
  if(!resizeRequest)resizeRequest=requestAnimationFrame(()=>{resizeRequest=0;if(running){resize();cameraStep(0,true);renderer.invalidate?.()}})
@@ -2848,27 +2850,23 @@ function finishInit(){
  if(panels.some(p=>p.i!==projectOrder[p.slot])){refreshExhibits();renderer.invalidate?.()}
  if(cam.aspect!==innerWidth/innerHeight){resize();cameraStep(0,true)}
  clock=new T.Clock();clock.start();running=true;idle=1;nextGPU=0;
- $('hud').hidden=false;$('loading').hidden=true;$('still').hidden=true;
+ $('hud').hidden=false;$('still').hidden=true;
  if(paused)drawProjectCards();
  if(!lastFrameRequest)lastFrameRequest=requestAnimationFrame(loop)
 }
 async function firstFrame(){
  resize();position(0);alive(0);if(renderer.soft)drawWeather(0);
- await progress('Preparing the camera',88);
  if(!renderer.soft)await renderer.compile();
  else await renderer.prepare?.(world);
- await progress('Painting the first frame',96);
  await renderer.render(world,cam,car.x,car.z,0,0,true);
- await progress('Ready to drive',100)
 }
 async function useSoftware(view){
  if(changingRenderer||shuttingDown)return;
  changingRenderer=true;running=false;engine(0);clearInput();warp=null;$('flash').style.opacity='0';
- $('hud').hidden=true;$('loading').hidden=false;
+ $('hud').hidden=true;
  try{
   const priorOrbs=orbs.map(o=>o.group.visible);
   const lastCar=car&&readyToDrive?{x:car.x,z:car.z,yaw:car.yaw}:null;
-  await progress('Preparing compatibility mode',17);
   const fresh=view.cloneNode(false);fresh.removeAttribute('style');view.replaceWith(fresh);
   disposeScene(false);seed=14391;car=undefined;mapStamp=-1;
   fieldJob=generateFields(true);movingRes=false;renderer=softRenderer(fresh);await initWorld();
@@ -2880,31 +2878,27 @@ async function useSoftware(view){
 }
 function unavailable(error){
  console.error('Studio Drive',error);running=false;warp=null;
- $('loading').hidden=true;$('still').hidden=false;$('hud').hidden=true;
+ $('still').hidden=false;$('hud').hidden=true;
  if(!paused)showPage(5)
 }
 async function init(){
- $('loadQuick').onclick=()=>showPage(5);
  addEventListener('keydown',e=>{if(!readyToDrive&&e.key==='Escape'&&paused)closePage()});
  addEventListener('pagehide',e=>{
   clearInput();engine(0);if(e.persisted)return;
   shuttingDown=true;cancelAnimationFrame(lastFrameRequest);cancelAnimationFrame(resizeRequest);disposeScene(true)
  });
  try{
-  await progress('Opening Studio Drive',4);
   const coverJob=loadCovers();
   const view=$('world'),opts={antialias:false,alpha:false,powerPreference:'high-performance',stencil:false};
   let context;
   try{context=view.getContext('webgl2',opts)}catch{context=null}
   fieldJob=generateFields(!context);
   [T]=await Promise.all([three(),document.fonts.load('36px Display'),document.fonts.load('700 24px Round')]);
-  await progress('Framing the projects',13);
   await coverJob;
   for(let i=0;i<projects.length;i++){
    art.push(poster(i));if(i===3)await nextFrame()
   }
   coverImages.length=0;if(paused)drawProjectCards();
-  await progress('Setting up the renderer',21);
   // The original Wasm triangle renderer remains available where WebGL2 is absent.
   try{
    renderer=context?webRenderer(view,context):softRenderer(view);
